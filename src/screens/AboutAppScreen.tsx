@@ -71,7 +71,7 @@ export default function AboutAppScreen() {
     try {
       await Share.share({
         message:
-          'Fishing Companion Deep Waters — a calm space for fisherman Martin.\n\n' +
+          'Fishin Deep Waters — a calm space for fisherman Martin.\n\n' +
           'Daily fish, notes, places on the map, and quiet tips.\n' +
           'Works without registration.\n\n' +
           'Try it!',
@@ -130,7 +130,7 @@ export default function AboutAppScreen() {
               { fontSize: sizes.textSize, lineHeight: sizes.textLine },
             ]}
           >
-            Fishing Companion Deep Waters is a calm space for fisherman Martin.
+            Fishin Deep Waters is a calm space for fisherman Martin.
             {'\n\n'}
             Here you catch daily fish, save thoughts, mark places near the water
             and read stories and tips from the fishing life.
