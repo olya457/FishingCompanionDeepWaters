@@ -42,9 +42,19 @@ type SwimFish = {
   size: number;
   dir: 1 | -1;
   animX: Animated.Value;
+  durationMs: number;
 };
 
 type Wallet = { f0: number; f1: number; f2: number };
+
+type Bonus = {
+  id: string;
+  text: string;
+  top: number;
+  left: number;
+  opacity: Animated.Value;
+  translateY: Animated.Value;
+};
 
 const KEY_DAY = 'daily_arcade_day';
 const KEY_FISH = 'daily_arcade_fish_kind';
@@ -55,7 +65,6 @@ const KEY_CATCH_COUNT = 'daily_arcade_catch_count';
 const KEY_WALLET = 'fish_wallet_v1';
 
 const MAX_POINTS = 15;
-const MAX_LEVELS = 10;
 const FISH_ON_SCREEN = 5;
 
 const HIT_SLOP = { top: 26, bottom: 26, left: 34, right: 34 };
@@ -164,7 +173,7 @@ export default function DailyArcadeScreen({ navigation }: Props) {
     const headerTop = insets.top + (isTiny ? 8 : 14);
 
     const panelW = Math.min(430, width - (isTiny ? 28 : 40));
-    const panelHIntro = isTiny ? 260 : isSmall ? 285 : 305;
+    const panelHIntro = (isTiny ? 260 : isSmall ? 285 : 305) + (isTiny ? 22 : 26);
 
     const startW = Math.min(240, Math.round(width * 0.58));
     const startH = isTiny ? 52 : 58;
@@ -178,8 +187,6 @@ export default function DailyArcadeScreen({ navigation }: Props) {
     const titleFont = isTiny ? 18 : 20;
 
     const walletFont = isTiny ? 12 : 13;
-
-    const levelFont = isTiny ? 12 : 14;
 
     const introTextFont = isTiny ? 13 : 14;
     const introTextLine = isTiny ? 18 : 19;
@@ -205,7 +212,6 @@ export default function DailyArcadeScreen({ navigation }: Props) {
       hudFont,
       titleFont,
       walletFont,
-      levelFont,
       introTextFont,
       introTextLine,
       walletChipPadV,
@@ -219,15 +225,16 @@ export default function DailyArcadeScreen({ navigation }: Props) {
 
   const [mode, setMode] = useState<ScreenMode>('intro');
   const [dailyFish, setDailyFish] = useState<FishKind>(0);
-  const [level, setLevel] = useState(1);
-  const [points, setPoints] = useState(0);
+
+  const [totalPoints, setTotalPoints] = useState(0);
   const [swimmers, setSwimmers] = useState<SwimFish[]>([]);
   const [wallet, setWalletState] = useState<Wallet>({ f0: 0, f1: 0, f2: 0 });
 
+  const [bonuses, setBonuses] = useState<Bonus[]>([]);
+
   const dailyFishRef = useRef<FishKind>(0);
-  const levelRef = useRef<number>(1);
   const swimmersRef = useRef<SwimFish[]>([]);
-  const pointsRef = useRef<number>(0);
+  const totalPointsRef = useRef<number>(0);
 
   const animRef = useRef<Map<string, Animated.CompositeAnimation>>(new Map());
   const lastTapTsRef = useRef<number>(0);
@@ -272,16 +279,32 @@ export default function DailyArcadeScreen({ navigation }: Props) {
   }, [dailyFish]);
 
   useEffect(() => {
-    levelRef.current = level;
-  }, [level]);
-
-  useEffect(() => {
     swimmersRef.current = swimmers;
   }, [swimmers]);
 
   useEffect(() => {
-    pointsRef.current = points;
-  }, [points]);
+    totalPointsRef.current = totalPoints;
+  }, [totalPoints]);
+
+  const progress = useMemo(() => {
+    const m = totalPoints % MAX_POINTS;
+    return m === 0 && totalPoints > 0 ? 0 : m;
+  }, [totalPoints]);
+
+  const speedMul = useMemo(() => 1 + Math.min(12, Math.floor(totalPoints / 30)) * 0.12, [totalPoints]);
+
+  const baseDurationMs = useCallback(() => {
+    const base = 5200;
+    return Math.max(1400, Math.round(base / speedMul));
+  }, [speedMul]);
+
+  const pickDuration = useCallback(() => {
+    const base = baseDurationMs();
+    const r = Math.random();
+    if (r < 0.34) return Math.round(base * 1.25 + randInt(-180, 220));
+    if (r < 0.72) return Math.round(base * 1.0 + randInt(-160, 200));
+    return Math.round(base * 0.72 + randInt(-120, 180));
+  }, [baseDurationMs]);
 
   const gameAreaTop = useMemo(() => {
     const headerBlock = sizes.headerTop + (isTiny ? 72 : 86);
@@ -290,13 +313,6 @@ export default function DailyArcadeScreen({ navigation }: Props) {
   }, [sizes.headerTop, isTiny, mode]);
 
   const gameAreaBottomPad = insets.bottom + (isTiny ? 18 : 24);
-
-  const speedMul = useMemo(() => 1 + (level - 1) * 0.18, [level]);
-
-  const durationForLevel = useCallback((lvl: number) => {
-    const baseMs = 5200;
-    return Math.max(1200, Math.round(baseMs / (1 + (lvl - 1) * 0.26)));
-  }, []);
 
   const stopAll = useCallback(() => {
     animRef.current.forEach((a) => a.stop());
@@ -349,24 +365,14 @@ export default function DailyArcadeScreen({ navigation }: Props) {
 
   const randomSize = useCallback(() => randInt(sizes.fishMin, sizes.fishMax), [sizes.fishMin, sizes.fishMax]);
 
-  const ensureAtLeastOneTarget = useCallback(
-    (list: SwimFish[], target: FishKind): SwimFish[] => {
-      if (list.length <= 0) return list;
-      if (list.some((f) => f.kind === target)) return list;
-
-      const idx = randInt(0, list.length - 1);
-
-      return list.map((f, i) => {
-        if (i !== idx) return f;
-
-        const dir = dirForKind(target);
-        const nextAnimX = new Animated.Value(startXForDir(dir));
-
-        return { ...f, kind: target, dir, y: randomY(), size: randomSize(), animX: nextAnimX };
-      });
-    },
-    [randomSize, randomY, startXForDir]
-  );
+  const ensureAtLeastOneTargetSoft = useCallback((list: SwimFish[], target: FishKind) => {
+    if (list.length <= 0) return list;
+    if (list.some((f) => f.kind === target)) return list;
+    const idx = randInt(0, list.length - 1);
+    const next = list.map((f, i) => (i === idx ? { ...f, kind: target } : f));
+    swimmersRef.current = next;
+    return next;
+  }, []);
 
   const animateFishById = useCallback(
     (fishId: string) => {
@@ -378,7 +384,7 @@ export default function DailyArcadeScreen({ navigation }: Props) {
 
       const anim = Animated.timing(fish.animX, {
         toValue: endXForDir(fish.dir),
-        duration: durationForLevel(levelRef.current),
+        duration: fish.durationMs,
         easing: Easing.linear,
         useNativeDriver: true,
       });
@@ -403,15 +409,14 @@ export default function DailyArcadeScreen({ navigation }: Props) {
             y: randomY(),
             size: randomSize(),
             animX: new Animated.Value(startXForDir(dir)),
+            durationMs: pickDuration(),
           };
 
-          const next = ensureAtLeastOneTarget(
-            prev.map((x) => (x.id === oldId ? nf : x)),
-            target
-          );
+          const replaced = prev.map((x) => (x.id === oldId ? nf : x));
+          const next = ensureAtLeastOneTargetSoft(replaced, target);
 
-          swimmersRef.current = next;
           pendingStartRef.current.push(nf.id);
+          swimmersRef.current = next;
 
           return next;
         });
@@ -427,7 +432,7 @@ export default function DailyArcadeScreen({ navigation }: Props) {
         });
       });
     },
-    [durationForLevel, endXForDir, ensureAtLeastOneTarget, randomSize, randomY, startXForDir]
+    [endXForDir, ensureAtLeastOneTargetSoft, pickDuration, randomSize, randomY, startXForDir]
   );
 
   const buildSwimmers = useCallback(() => {
@@ -447,10 +452,11 @@ export default function DailyArcadeScreen({ navigation }: Props) {
         y: randomY(),
         size: randomSize(),
         animX: new Animated.Value(startXForDir(dir)),
+        durationMs: pickDuration(),
       };
     });
 
-    const fixed = ensureAtLeastOneTarget(initial, target);
+    const fixed = ensureAtLeastOneTargetSoft(initial, target);
     setSwimmers(fixed);
     swimmersRef.current = fixed;
 
@@ -459,9 +465,9 @@ export default function DailyArcadeScreen({ navigation }: Props) {
     });
 
     runPlayAppear();
-  }, [animateFishById, ensureAtLeastOneTarget, randomSize, randomY, runPlayAppear, startXForDir, stopAll]);
+  }, [animateFishById, ensureAtLeastOneTargetSoft, pickDuration, randomSize, randomY, runPlayAppear, startXForDir, stopAll]);
 
-  const addToDailyTotal = useCallback(async (delta: number) => {
+  const addToTotal = useCallback(async (delta: number) => {
     try {
       const day = todayKeyLocal();
       const savedDay = await AsyncStorage.getItem(KEY_CATCH_DAY);
@@ -471,7 +477,7 @@ export default function DailyArcadeScreen({ navigation }: Props) {
           [KEY_CATCH_DAY, day],
           [KEY_CATCH_COUNT, String(delta)],
         ]);
-        return;
+        return delta;
       }
 
       const countStr = await AsyncStorage.getItem(KEY_CATCH_COUNT);
@@ -479,7 +485,10 @@ export default function DailyArcadeScreen({ navigation }: Props) {
       const next = Math.max(0, (Number.isFinite(count) ? count : 0) + delta);
 
       await AsyncStorage.setItem(KEY_CATCH_COUNT, String(next));
-    } catch {}
+      return next;
+    } catch {
+      return null;
+    }
   }, []);
 
   const loadTodayState = useCallback(async () => {
@@ -522,19 +531,18 @@ export default function DailyArcadeScreen({ navigation }: Props) {
 
         if (catchDay === day && Number.isFinite(catchCount)) {
           const safe = Math.max(0, catchCount);
-          const roundPoints = safe % MAX_POINTS;
-          if (mounted) setPoints(roundPoints);
+          if (mounted) setTotalPoints(safe);
         } else {
           await AsyncStorage.multiSet([
             [KEY_CATCH_DAY, day],
             [KEY_CATCH_COUNT, '0'],
           ]);
-          if (mounted) setPoints(0);
+          if (mounted) setTotalPoints(0);
         }
       } catch {
         if (mounted) {
           setDailyFish(0);
-          setPoints(0);
+          setTotalPoints(0);
           setWalletState({ f0: 0, f1: 0, f2: 0 });
         }
       }
@@ -557,7 +565,7 @@ export default function DailyArcadeScreen({ navigation }: Props) {
     };
   }, [loadTodayState, runIntroAppear]);
 
-  const startNextRoundWithNewFish = useCallback(async () => {
+  const rotatePriorityFishSoft = useCallback(async () => {
     try {
       const day = todayKeyLocal();
       const current = dailyFishRef.current;
@@ -571,37 +579,54 @@ export default function DailyArcadeScreen({ navigation }: Props) {
       setDailyFish(nextFish);
       dailyFishRef.current = nextFish;
 
-      setPoints(0);
-      pointsRef.current = 0;
-
-      setLevel(1);
-      levelRef.current = 1;
-
-      buildSwimmers();
+      setSwimmers((prev) => ensureAtLeastOneTargetSoft(prev, nextFish));
     } catch {
-      setPoints(0);
-      pointsRef.current = 0;
-      setLevel(1);
-      levelRef.current = 1;
-      buildSwimmers();
+      setSwimmers((prev) => ensureAtLeastOneTargetSoft(prev, dailyFishRef.current));
     }
-  }, [buildSwimmers]);
+  }, [ensureAtLeastOneTargetSoft]);
 
   const startGame = useCallback(() => {
     setMode('play');
-    setLevel(1);
-    levelRef.current = 1;
     buildSwimmers();
   }, [buildSwimmers]);
 
-  const nextLevel = useCallback(
-    (newLevel: number) => {
-      stopAll();
-      setLevel(newLevel);
-      levelRef.current = newLevel;
-      buildSwimmers();
+  const showBonus = useCallback(
+    (fish: SwimFish, earned: number) => {
+      const bId = uid();
+      const opacity = new Animated.Value(0);
+      const translateY = new Animated.Value(0);
+
+      const left = 0;
+      const top = fish.y + (fish.size * 0.15);
+
+      const bonus: Bonus = {
+        id: bId,
+        text: earned === 2 ? '+2' : '+1',
+        top,
+        left,
+        opacity,
+        translateY,
+      };
+
+      setBonuses((p) => [...p, bonus]);
+
+      Animated.sequence([
+        Animated.parallel([
+          Animated.timing(opacity, { toValue: 1, duration: 140, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+          Animated.timing(translateY, { toValue: -10, duration: 180, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+        ]),
+        Animated.delay(1600),
+        Animated.parallel([
+          Animated.timing(opacity, { toValue: 0, duration: 220, easing: Easing.in(Easing.cubic), useNativeDriver: true }),
+          Animated.timing(translateY, { toValue: -18, duration: 220, easing: Easing.in(Easing.cubic), useNativeDriver: true }),
+        ]),
+      ]).start(() => {
+        setBonuses((p) => p.filter((x) => x.id !== bId));
+      });
+
+      return bId;
     },
-    [buildSwimmers, stopAll]
+    []
   );
 
   const onCatchFish = useCallback(
@@ -614,11 +639,14 @@ export default function DailyArcadeScreen({ navigation }: Props) {
 
       const fish = swimmersRef.current.find((f) => f.id === fishId);
       if (!fish) return;
-      if (fish.kind !== dailyFishRef.current) return;
+
+      const earned = fish.kind === dailyFishRef.current ? 2 : 1;
 
       const a = animRef.current.get(fish.id);
       if (a) a.stop();
       animRef.current.delete(fish.id);
+
+      showBonus(fish, earned);
 
       setSwimmers((prev) => {
         const target = dailyFishRef.current;
@@ -632,12 +660,11 @@ export default function DailyArcadeScreen({ navigation }: Props) {
           y: randomY(),
           size: randomSize(),
           animX: new Animated.Value(startXForDir(dir)),
+          durationMs: pickDuration(),
         };
 
-        const next = ensureAtLeastOneTarget(
-          prev.map((x) => (x.id === fish.id ? nf : x)),
-          target
-        );
+        const replaced = prev.map((x) => (x.id === fish.id ? nf : x));
+        const next = ensureAtLeastOneTargetSoft(replaced, target);
 
         swimmersRef.current = next;
         pendingStartRef.current.push(nf.id);
@@ -655,45 +682,42 @@ export default function DailyArcadeScreen({ navigation }: Props) {
         });
       });
 
-      addFishToWallet(dailyFishRef.current, 1).then(async () => {
+      addFishToWallet(fish.kind, 1).then(async () => {
         const w = await getWallet();
         setWalletState(w);
       });
 
-      setPoints((p) => {
-        const nextRoundPoints = p + 1;
+      setTotalPoints((p) => {
+        const nextTotal = p + earned;
+        const prevBucket = Math.floor(p / MAX_POINTS);
+        const nextBucket = Math.floor(nextTotal / MAX_POINTS);
 
-        addToDailyTotal(1);
+        addToTotal(earned);
 
-        if (nextRoundPoints >= MAX_POINTS) {
-          requestAnimationFrame(() => startNextRoundWithNewFish());
-          return MAX_POINTS;
+        if (nextBucket !== prevBucket) {
+          requestAnimationFrame(() => rotatePriorityFishSoft());
         }
 
-        const suggestedLevel = Math.min(MAX_LEVELS, 1 + Math.floor(nextRoundPoints / 2));
-        if (suggestedLevel !== levelRef.current) {
-          requestAnimationFrame(() => nextLevel(suggestedLevel));
-        }
-
-        return nextRoundPoints;
+        return nextTotal;
       });
     },
     [
-      addToDailyTotal,
+      addToTotal,
       animateFishById,
-      ensureAtLeastOneTarget,
+      ensureAtLeastOneTargetSoft,
       mode,
-      nextLevel,
+      pickDuration,
       randomSize,
       randomY,
-      startNextRoundWithNewFish,
+      rotatePriorityFishSoft,
+      showBonus,
       startXForDir,
     ]
   );
 
   const onShare = useCallback(async () => {
     try {
-      await Share.share({ message: `Daily Arcade • Round ${pointsRef.current}/${MAX_POINTS}` });
+      await Share.share({ message: `Daily Arcade • Score ${totalPointsRef.current}` });
     } catch {}
   }, []);
 
@@ -739,32 +763,17 @@ export default function DailyArcadeScreen({ navigation }: Props) {
 
     return (
       <View style={[styles.walletRow, { gap: sizes.walletGap }]}>
-        <View
-          style={[
-            styles.walletItem,
-            { paddingHorizontal: sizes.walletChipPadH, paddingVertical: sizes.walletChipPadV },
-          ]}
-        >
+        <View style={[styles.walletItem, { paddingHorizontal: sizes.walletChipPadH, paddingVertical: sizes.walletChipPadV }]}>
           <Image source={FISH[0]} resizeMode="contain" style={{ width: fishSizeW, height: fishSizeH }} />
           <Text style={[styles.walletText, { fontSize: sizes.walletFont }]}>{wallet.f0}</Text>
         </View>
 
-        <View
-          style={[
-            styles.walletItem,
-            { paddingHorizontal: sizes.walletChipPadH, paddingVertical: sizes.walletChipPadV },
-          ]}
-        >
+        <View style={[styles.walletItem, { paddingHorizontal: sizes.walletChipPadH, paddingVertical: sizes.walletChipPadV }]}>
           <Image source={FISH[1]} resizeMode="contain" style={{ width: fishSizeW, height: fishSizeH }} />
           <Text style={[styles.walletText, { fontSize: sizes.walletFont }]}>{wallet.f1}</Text>
         </View>
 
-        <View
-          style={[
-            styles.walletItem,
-            { paddingHorizontal: sizes.walletChipPadH, paddingVertical: sizes.walletChipPadV },
-          ]}
-        >
+        <View style={[styles.walletItem, { paddingHorizontal: sizes.walletChipPadH, paddingVertical: sizes.walletChipPadV }]}>
           <Image source={FISH[2]} resizeMode="contain" style={{ width: fishSizeW, height: fishSizeH }} />
           <Text style={[styles.walletText, { fontSize: sizes.walletFont }]}>{wallet.f2}</Text>
         </View>
@@ -806,9 +815,10 @@ export default function DailyArcadeScreen({ navigation }: Props) {
               style={[styles.introPanel, { width: sizes.panelW, height: sizes.panelHIntro }]}
             >
               <Text style={[styles.introText, { fontSize: sizes.introTextFont, lineHeight: sizes.introTextLine }]}>
-                The app picks one fish for the current round.{'\n'}
-                Catch only this fish.{'\n'}
-                When you reach 15, a new fish is picked automatically.
+                You can catch any fish.{'\n'}
+                The fish shown gives 2 points.{'\n'}
+                All other fish give 1 point.{'\n'}
+                Every 15 points, the shown fish changes automatically.
               </Text>
 
               <Image
@@ -823,7 +833,7 @@ export default function DailyArcadeScreen({ navigation }: Props) {
               />
 
               <Text style={[styles.introProgress, { marginTop: isTiny ? 8 : 10 }]}>
-                {points}/{MAX_POINTS}
+                {progress}/{MAX_POINTS}
               </Text>
 
               <View style={{ marginTop: isTiny ? 10 : 12 }}>
@@ -906,11 +916,11 @@ export default function DailyArcadeScreen({ navigation }: Props) {
               transform: [{ scaleX: flipForMovement(dailyFish, dirForKind(dailyFish)) }],
             }}
           />
-          <Text style={[styles.badgeText, { fontSize: sizes.hudFont }]}>{points}/{MAX_POINTS}</Text>
+          <Text style={[styles.badgeText, { fontSize: sizes.hudFont }]}>{progress}/{MAX_POINTS}</Text>
         </ImageBackground>
 
-        <Text style={[styles.levelText, { fontSize: sizes.levelFont, marginTop: sizes.topClusterGap }]}>
-          Level {level}/{MAX_LEVELS} • Speed x{speedMul.toFixed(1)}
+        <Text style={[styles.levelText, { fontSize: isTiny ? 12 : 14, marginTop: sizes.topClusterGap }]}>
+          Speed x{speedMul.toFixed(1)}
         </Text>
 
         <View style={{ marginTop: sizes.topClusterGap }}>
@@ -961,6 +971,24 @@ export default function DailyArcadeScreen({ navigation }: Props) {
             </Animated.View>
           );
         })}
+
+        {bonuses.map((b) => (
+          <Animated.View
+            key={b.id}
+            style={[
+              styles.bonusWrap,
+              {
+                top: b.top,
+                left: b.left,
+                opacity: b.opacity,
+                transform: [{ translateY: b.translateY }],
+              },
+            ]}
+            pointerEvents="none"
+          >
+            <Text style={styles.bonusText}>{b.text}</Text>
+          </Animated.View>
+        ))}
       </Animated.View>
     </ImageBackground>
   );
@@ -1001,7 +1029,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 18,
-    paddingVertical: 16,
+    paddingVertical: 18,
   },
   introText: {
     color: '#1B1B1B',
@@ -1075,5 +1103,19 @@ const styles = StyleSheet.create({
     color: 'rgba(255,255,255,0.9)',
     fontWeight: '800',
     textDecorationLine: 'underline',
+  },
+  bonusWrap: {
+    position: 'absolute',
+    width: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bonusText: {
+    color: '#FFFFFF',
+    fontWeight: '900',
+    fontSize: 26,
+    textShadowColor: 'rgba(0,0,0,0.55)',
+    textShadowOffset: { width: 0, height: 2 },
+    textShadowRadius: 8,
   },
 });
