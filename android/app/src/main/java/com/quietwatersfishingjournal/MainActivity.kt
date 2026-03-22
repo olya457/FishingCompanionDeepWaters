@@ -1,4 +1,4 @@
-package com.fishing.companion.deep.waters
+package com.quietwatersfishingjournal
 
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate

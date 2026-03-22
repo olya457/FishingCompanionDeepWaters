@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
+
 const bg = require('../assets/bg_loader.png');
 const logo = require('../assets/logo.png');
 const panel = require('../assets/onb_panel.png');
@@ -36,7 +37,7 @@ export default function AboutAppScreen() {
     const logoRadius = isTiny ? 24 : 28;
 
     const panelW = Math.min(420, width - (isTiny ? 28 : 40));
-    const panelH = isTiny ? 290 : isSmall ? 320 : 340;
+    const panelH = isTiny ? 310 : isSmall ? 340 : 360;
 
     const textSize = isTiny ? 14 : 15;
     const textLine = isTiny ? 20 : 22;
@@ -71,13 +72,10 @@ export default function AboutAppScreen() {
     try {
       await Share.share({
         message:
-          'Fishin Deep Waters — a calm space for fisherman Martin.\n\n' +
-          'Daily fish, notes, places on the map, and quiet tips.\n' +
-          'Works without registration.\n\n' +
-          'Try it!',
+          'Is a simple app for keeping records, notes, and saved places in one organized space.\n\n' +
+          'Review your entries anytime and keep everything easy to manage.',
       });
-    } catch {
-    }
+    } catch {}
   };
 
   return (
@@ -89,7 +87,6 @@ export default function AboutAppScreen() {
           { paddingTop: sizes.contentTop, paddingBottom: sizes.contentBottom },
         ]}
       >
- 
         <View style={[styles.header, { marginBottom: sizes.headerBottom }]}>
           <View style={styles.headerSide}>
             <Pressable onPress={() => navigation.goBack()} hitSlop={12}>
@@ -104,7 +101,6 @@ export default function AboutAppScreen() {
           <View style={styles.headerSide} />
         </View>
 
- 
         <Image
           source={logo}
           resizeMode="cover"
@@ -122,7 +118,7 @@ export default function AboutAppScreen() {
         <ImageBackground
           source={panel}
           resizeMode="stretch"
-          style={[styles.panel, { width: sizes.panelW, height: sizes.panelH }]}
+          style={[styles.panel, { width: sizes.panelW, minHeight: sizes.panelH }]}
         >
           <Text
             style={[
@@ -130,17 +126,17 @@ export default function AboutAppScreen() {
               { fontSize: sizes.textSize, lineHeight: sizes.textLine },
             ]}
           >
-            Fishin Deep Waters is a calm space for fisherman Martin.
+            Is designed to help organize personal records
+            in a clear and simple format.
             {'\n\n'}
-            Here you catch daily fish, save thoughts, mark places near the water
-            and read stories and tips from the fishing life.
+            Use the app to keep notes, save useful places, and review your
+            entries in one structured space.
             {'\n\n'}
-            Everything works without registration and the Internet — just you,
-            the water and your rhythm.
+            The focus is on straightforward personal organization, quick access,
+            and easy review without unnecessary complexity.
           </Text>
         </ImageBackground>
 
-   
         <Pressable style={{ marginTop: sizes.btnTop }} onPress={onShare}>
           <ImageBackground
             source={btnBg}
@@ -156,7 +152,9 @@ export default function AboutAppScreen() {
 }
 
 const styles = StyleSheet.create({
-  bg: { flex: 1 },
+  bg: {
+    flex: 1,
+  },
 
   content: {
     alignItems: 'center',
@@ -177,13 +175,13 @@ const styles = StyleSheet.create({
   },
 
   close: {
-    color: '#fff',
+    color: '#FFFFFF',
     fontWeight: '600',
     marginTop: -2,
   },
 
   title: {
-    color: '#fff',
+    color: '#FFFFFF',
     fontWeight: '900',
     letterSpacing: 0.6,
     textAlign: 'center',
@@ -201,7 +199,7 @@ const styles = StyleSheet.create({
 
   text: {
     color: '#1B1B1B',
-    fontWeight: '600',
+    fontWeight: '700',
     textAlign: 'left',
   },
 

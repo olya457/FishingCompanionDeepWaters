@@ -1,4 +1,4 @@
-package com.fishing.companion.deep.waters
+package com.quietwatersfishingjournal
 
 import android.app.Application
 import com.facebook.react.PackageList
